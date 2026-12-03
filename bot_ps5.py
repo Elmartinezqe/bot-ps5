@@ -31,6 +31,27 @@ def enviar(texto):
         print("Error enviando a Telegram:", e)
 
 
+def enviar_alerta(tienda, titulo, precio, url, imagen):
+    texto = (
+        f"\U0001F6A8 ¡Alerta de stock - {tienda}! \U0001F6A8\n\n"
+        f"\U0001F534 {titulo}\n\n"
+        f"\U0001F4B6 Precio: {precio:.2f} EUR\n\n"
+        f"\u2705 Enlace: {url}"
+    )
+    if imagen:
+        try:
+            r = requests.post(
+                f"https://api.telegram.org/bot{TOKEN}/sendPhoto",
+                data={"chat_id": CHAT_ID, "photo": imagen, "caption": texto[:1000]},
+                timeout=20,
+            )
+            if r.ok:
+                return
+        except requests.RequestException as e:
+            print("Error enviando foto:", e)
+    enviar(texto)
+
+
 def buscar_ofertas(nodo):
     ofertas = []
     if isinstance(nodo, list):
@@ -45,12 +66,19 @@ def buscar_ofertas(nodo):
     return ofertas
 
 
+def meta(soup, propiedad):
+    tag = soup.find("meta", property=propiedad)
+    return tag.get("content") if tag and tag.get("content") else None
+
+
 def consultar(url):
-    """Devuelve (precio, en_stock, motivo). Si falla, precio es None."""
+    """Devuelve (precio, en_stock, motivo, titulo, imagen)."""
     r = requests.get(url, headers=HEADERS, timeout=20)
     if r.status_code != 200:
-        return None, None, f"bloqueada o error ({r.status_code})"
+        return None, None, f"bloqueada o error ({r.status_code})", None, None
     soup = BeautifulSoup(r.text, "html.parser")
+    titulo = meta(soup, "og:title") or (soup.title.string.strip() if soup.title and soup.title.string else "PS5")
+    imagen = meta(soup, "og:image")
     mejor = None
     for tag in soup.find_all("script", type="application/ld+json"):
         try:
@@ -66,8 +94,8 @@ def consultar(url):
             if mejor is None or (en_stock and not mejor[1]):
                 mejor = (precio, en_stock)
     if mejor is None:
-        return None, None, "la pagina abre pero no encuentro precio ni stock"
-    return mejor[0], mejor[1], ""
+        return None, None, "la pagina abre pero no encuentro precio ni stock", titulo, imagen
+    return mejor[0], mejor[1], "", titulo, imagen
 
 
 def main():
@@ -75,16 +103,16 @@ def main():
     informe = []
     for tienda, url in URLS.items():
         try:
-            precio, en_stock, motivo = consultar(url)
+            precio, en_stock, motivo, titulo, imagen = consultar(url)
         except requests.RequestException:
-            precio, en_stock, motivo = None, None, "error de conexion"
+            precio, en_stock, motivo, titulo, imagen = None, None, "error de conexion", None, None
         if precio is None:
             informe.append(f"{tienda}: {motivo}")
             continue
         estado = "EN STOCK" if en_stock else "agotada"
         informe.append(f"{tienda}: {precio:.2f} EUR, {estado}")
         if en_stock and precio <= PRECIO_MAX and not es_prueba:
-            enviar(f"PS5 disponible en {tienda} por {precio:.2f} EUR\n{url}")
+            enviar_alerta(tienda, titulo, precio, url, imagen)
     print("\n".join(informe))
     if es_prueba:
         enviar("Prueba del bot PS5:\n" + "\n".join(informe))
