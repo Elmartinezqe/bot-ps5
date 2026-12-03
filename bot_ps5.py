@@ -9,8 +9,9 @@ CHAT_ID = os.environ["CHAT_ID"]
 PRECIO_MAX = 10000.0  # da igual el precio: avisa con cualquiera
 
 URLS = {
-    "PcComponentes": "https://www.pccomponentes.com/sony-playstation-5-slim-chasis-e",
-    "MediaMarkt": "https://www.mediamarkt.es/es/product/_consola-ps5-sony-playstation-5-chasis-e-1tb-128-mb-white-163866242.html",
+    "PlayStation Direct": "https://direct.playstation.com/es-es/buy-consoles/playstation5-console-1-tb",
+    "PlayStation Direct pack": "https://direct.playstation.com/es-es/buy-consoles/playstation5-console-1-tb-two-dualsense-wireless-controllers-bundle",
+    "LDLC": "https://www.ldlc.com/es-es/ficha/PB00715075.html",
 }
 
 HEADERS = {
@@ -45,10 +46,10 @@ def buscar_ofertas(nodo):
 
 
 def consultar(url):
+    """Devuelve (precio, en_stock, motivo). Si falla, precio es None."""
     r = requests.get(url, headers=HEADERS, timeout=20)
     if r.status_code != 200:
-        print("Respuesta", r.status_code, url)
-        return None
+        return None, None, f"bloqueada o error ({r.status_code})"
     soup = BeautifulSoup(r.text, "html.parser")
     mejor = None
     for tag in soup.find_all("script", type="application/ld+json"):
@@ -64,7 +65,9 @@ def consultar(url):
             en_stock = "InStock" in str(oferta["availability"])
             if mejor is None or (en_stock and not mejor[1]):
                 mejor = (precio, en_stock)
-    return mejor
+    if mejor is None:
+        return None, None, "la pagina abre pero no encuentro precio ni stock"
+    return mejor[0], mejor[1], ""
 
 
 def main():
@@ -72,13 +75,12 @@ def main():
     informe = []
     for tienda, url in URLS.items():
         try:
-            res = consultar(url)
+            precio, en_stock, motivo = consultar(url)
         except requests.RequestException:
-            res = None
-        if res is None:
-            informe.append(f"{tienda}: no se pudo leer la pagina")
+            precio, en_stock, motivo = None, None, "error de conexion"
+        if precio is None:
+            informe.append(f"{tienda}: {motivo}")
             continue
-        precio, en_stock = res
         estado = "EN STOCK" if en_stock else "agotada"
         informe.append(f"{tienda}: {precio:.2f} EUR, {estado}")
         if en_stock and precio <= PRECIO_MAX and not es_prueba:
