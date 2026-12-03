@@ -14,6 +14,15 @@ URLS = {
     "LDLC": "https://www.ldlc.com/es-es/ficha/PB00715075.html",
 }
 
+# Si la página muestra alguna de estas frases, se considera agotada
+FRASES_AGOTADO = [
+    "agotado temporalmente",
+    "producto agotado",
+    "sin stock",
+    "avísame cuando esté disponible",
+    "avisame cuando este disponible",
+]
+
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -95,7 +104,9 @@ def consultar(url):
                 mejor = (precio, en_stock)
     if mejor is None:
         return None, None, "la pagina abre pero no encuentro precio ni stock", titulo, imagen
-    return mejor[0], mejor[1], "", titulo, imagen
+    texto_visible = soup.get_text(" ").lower()
+    en_stock = mejor[1] and not any(f in texto_visible for f in FRASES_AGOTADO)
+    return mejor[0], en_stock, "", titulo, imagen
 
 
 def main():
